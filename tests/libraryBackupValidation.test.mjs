@@ -68,3 +68,35 @@ test('rejects null and missing backup data without throwing', () => {
   assert.equal(validateLibraryBackup(null, isKnownVerse), false)
   assert.equal(validateLibraryBackup({ app: LIBRARY_BACKUP_APP, version: 1 }, isKnownVerse), false)
 })
+
+test('rejects duplicate saved verses', () => {
+  assert.equal(validateLibraryBackup({
+    ...validBackup,
+    data: { ...validBackup.data, savedVerses: [
+      { book: 'Psalms', chapter: 23, verse: 6 },
+      { book: 'Psalms', chapter: 23, verse: 6 },
+    ] },
+  }, isKnownVerse), false)
+})
+
+test('rejects excessive saved items and oversized notes', () => {
+  assert.equal(validateLibraryBackup({
+    ...validBackup,
+    data: { ...validBackup.data, savedVerses: Array(2001).fill({ book: 'Psalms', chapter: 23, verse: 6 }) },
+  }, isKnownVerse), false)
+  assert.equal(validateLibraryBackup({
+    ...validBackup,
+    data: { ...validBackup.data, verseNotes: { 'Psalms|23|6': 'x'.repeat(4001) } },
+  }, isKnownVerse), false)
+})
+
+test('rejects oversized book names and note collections', () => {
+  assert.equal(validateLibraryBackup({
+    ...validBackup,
+    data: { ...validBackup.data, savedVerses: [{ book: 'P'.repeat(81), chapter: 23, verse: 6 }] },
+  }, isKnownVerse), false)
+  assert.equal(validateLibraryBackup({
+    ...validBackup,
+    data: { ...validBackup.data, verseNotes: { 'Psalms|23|6': 'x'.repeat(250001), 'Psalms|46|10': 'y'.repeat(250001) } },
+  }, isKnownVerse), false)
+})
