@@ -6,6 +6,7 @@ on:
       - main
       - feature/library-backup-and-search-fix
       - fix/strict-library-backup-validation-clean
+      - security/hardening-2026-12-02
   pull_request:
     branches:
       - main
