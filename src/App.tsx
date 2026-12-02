@@ -821,6 +821,9 @@ function App() {
               <p className="eyebrow">PERSONAL LIBRARY</p>
               <h1 id="library-title">Saved Items</h1>
               <p>Your saved pathways, verses, highlights, and notes stay on this device for now.</p>
+              <p className="library-privacy-notice" role="note">
+                Privacy notice: Your library is stored in this browser profile, not in a cloud account. Anyone with access to this browser profile or malicious code running on this website could access these notes. Do not store passwords, financial details, or other highly sensitive information here.
+              </p>
             </div>
 
             <div className="library-filter-bar" aria-label="Personal Library filter">
