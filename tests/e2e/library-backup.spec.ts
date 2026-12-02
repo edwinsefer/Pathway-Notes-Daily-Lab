@@ -40,6 +40,7 @@ async function storageState(page) {
 async function openLibrary(page) {
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Library Backup' })).toBeVisible()
+  await expect(page.getByText(/Privacy notice: Your library is stored in this browser profile/i)).toBeVisible()
 }
 
 test('browser downloads a complete backup, restores it in fresh state, and persists after reload', async ({ page }) => {
