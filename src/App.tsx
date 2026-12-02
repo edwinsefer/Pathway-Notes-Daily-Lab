@@ -11,6 +11,20 @@ type Theme = 'light' | 'dark'
 type Page = 'blog' | 'home' | 'library' | 'search' | 'scripture' | 'bible' | 'audit'
 type LibraryFilter = 'all' | 'saved' | 'highlighted' | 'noted'
 
+const LIBRARY_RECOVERY_KEY = 'pathway-library-restore-recovery-v1'
+
+function downloadJsonFile(payload: unknown, filename: string) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 type AuditIssue = {
   book: string
   chapter?: number
@@ -108,6 +122,9 @@ function App() {
   const [libraryQuery, setLibraryQuery] = useState('')
   const [libraryContext, setLibraryContext] = useState<string | null>(null)
   const [backupStatus, setBackupStatus] = useState('')
+  const [hasRecoverySnapshot, setHasRecoverySnapshot] = useState(
+    () => Boolean(localStorage.getItem(LIBRARY_RECOVERY_KEY)),
+  )
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -135,25 +152,30 @@ function App() {
       app: LIBRARY_BACKUP_APP,
       version: 1,
       exportedAt: new Date().toISOString(),
-      data: {
-        savedVerses,
-        highlightedVerses,
-        verseNotes,
-        isBookmarked,
-        theme,
-      },
+      data: { savedVerses, highlightedVerses, verseNotes, isBookmarked, theme },
     }
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `pathway-notes-library-backup-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    // Keep the object URL alive briefly so slower mobile browsers can start the download.
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadJsonFile(backup, `pathway-notes-library-backup-${new Date().toISOString().slice(0, 10)}.json`)
     setBackupStatus('Backup downloaded. Keep this file somewhere safe.')
+  }
+
+  const downloadRecoverySnapshot = () => {
+    try {
+      const rawSnapshot = localStorage.getItem(LIBRARY_RECOVERY_KEY)
+      if (!rawSnapshot) {
+        setHasRecoverySnapshot(false)
+        setBackupStatus('No recovery snapshot is available.')
+        return
+      }
+      const snapshot = JSON.parse(rawSnapshot)
+      if (snapshot?.app !== LIBRARY_BACKUP_APP || snapshot?.version !== 1 || !snapshot?.data) {
+        setBackupStatus('The recovery snapshot is invalid and was not downloaded.')
+        return
+      }
+      downloadJsonFile(snapshot, `pathway-notes-library-recovery-${new Date().toISOString().slice(0, 10)}.json`)
+      setBackupStatus('Recovery snapshot downloaded.')
+    } catch {
+      setBackupStatus('The recovery snapshot could not be read.')
+    }
   }
 
   const importLibraryBackup = async (file: File | undefined) => {
@@ -179,10 +201,25 @@ function App() {
         isBookmarked: boolean
         theme: Theme
       }
-      if (!window.confirm('Restore this backup? Current saved verses, highlights, notes, and theme on this preview will be replaced.')) {
+      if (!window.confirm('Restore this backup? Current saved verses, highlights, notes, and theme on this preview will be replaced. A recovery snapshot of the current library will be saved first.')) {
         setBackupStatus('Restore cancelled. No data was changed.')
         return
       }
+
+      const recoverySnapshot = {
+        app: LIBRARY_BACKUP_APP,
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        data: { savedVerses, highlightedVerses, verseNotes, isBookmarked, theme },
+      }
+      try {
+        localStorage.setItem(LIBRARY_RECOVERY_KEY, JSON.stringify(recoverySnapshot))
+      } catch {
+        setBackupStatus('Could not save a recovery snapshot. Restore was stopped and no library data was changed.')
+        return
+      }
+
+      setHasRecoverySnapshot(true)
       setSavedVerses(data.savedVerses)
       setHighlightedVerses(data.highlightedVerses)
       setVerseNotes(data.verseNotes)
@@ -856,6 +893,9 @@ function App() {
               <p className="saved-empty-text">Export your saved verses, highlights, notes, and theme to a JSON file. Import a backup to restore them on this preview.</p>
               <div className="library-backup-actions" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button className="library-open-button" type="button" onClick={exportLibraryBackup}>Download Backup</button>
+                {hasRecoverySnapshot && (
+                  <button className="library-open-button" type="button" onClick={downloadRecoverySnapshot}>Download Recovery Snapshot</button>
+                )}
                 <label className="library-open-button" htmlFor="library-backup-file">Restore Backup</label>
                 <input
                   id="library-backup-file"
