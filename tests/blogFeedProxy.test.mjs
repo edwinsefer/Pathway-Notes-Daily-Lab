@@ -70,3 +70,21 @@ test('rejects oversized upstream feed', async () => {
   await handler({ method: 'GET' }, res)
   assert.equal(res.statusCode, 502)
 })
+
+test('enforces the response size limit while streaming when content-length is absent', async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(1024 * 1024))
+      controller.enqueue(new Uint8Array(1))
+      controller.close()
+    },
+  })
+  globalThis.fetch = async () => new Response(stream, {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })
+  const res = responseRecorder()
+  await handler({ method: 'GET' }, res)
+  assert.equal(res.statusCode, 502)
+  assert.equal(res.body.error, 'Blogger feed response is too large')
+})
