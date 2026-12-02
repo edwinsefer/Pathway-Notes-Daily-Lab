@@ -30,18 +30,9 @@ type BlogPost = {
   image?: string
 }
 
-declare global {
-  interface Window {
-    pathwayBlogFeedCallback?: (data: BloggerFeedResponse) => void
-  }
-}
-
 type BlogHomeProps = {
   onNavigate: (page: Destination) => void
 }
-
-const BLOG_FEED_URL =
-  'https://pathwaynotes.blogspot.com/feeds/posts/default?alt=json-in-script&callback=pathwayBlogFeedCallback&max-results=20'
 
 const categories = [
   { icon: '📖', title: "Today's Pathway", tamil: 'இன்றைய பாதை', tone: 'blue', page: 'home' as Destination },
@@ -61,11 +52,31 @@ function textFromHtml(html: string): string {
 function toBlogPost(entry: BloggerEntry): BlogPost | null {
   const title = entry.title?.$t?.trim()
   const url = entry.link?.find((link) => link.rel === 'alternate')?.href
-  if (!title || !url || !/^https:\/\/pathwaynotes\.blogspot\.com\//i.test(url)) return null
+  let postUrl: URL
+  if (!title || !url) return null
+  try {
+    postUrl = new URL(url)
+  } catch {
+    return null
+  }
+  if (postUrl.protocol !== 'https:' || postUrl.hostname !== 'pathwaynotes.blogspot.com') return null
 
   const html = entry.content?.$t ?? entry.summary?.$t ?? ''
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const image = doc.querySelector('img')?.getAttribute('src') ?? undefined
+  const safeImage = (() => {
+    if (!image) return undefined
+    try {
+      const imageUrl = new URL(image)
+      const host = imageUrl.hostname.toLowerCase()
+      const allowedHost = host === 'images.unsplash.com' ||
+        host === 'blogspot.com' || host.endsWith('.blogspot.com') ||
+        host === 'googleusercontent.com' || host.endsWith('.googleusercontent.com')
+      return imageUrl.protocol === 'https:' && allowedHost ? imageUrl.href : undefined
+    } catch {
+      return undefined
+    }
+  })()
   const category = entry.category?.map((item) => item.term?.trim()).find(Boolean) ?? 'Pathway Notes'
   const dateValue = entry.published?.$t ?? entry.updated?.$t
   const parsedDate = dateValue ? new Date(dateValue) : null
@@ -78,7 +89,7 @@ function toBlogPost(entry: BloggerEntry): BlogPost | null {
     url,
     date,
     category,
-    image: image && /^https?:\/\//i.test(image) ? image : undefined,
+    image: safeImage,
     excerpt: textFromHtml(html).slice(0, 220),
   }
 }
@@ -90,39 +101,37 @@ export default function BlogHome({ onNavigate }: BlogHomeProps) {
 
   useEffect(() => {
     let active = true
-    const script = document.createElement('script')
-    const timeout = window.setTimeout(() => {
-      if (active) setFeedStatus('error')
-      script.remove()
-    }, 15000)
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 12000)
 
-    window.pathwayBlogFeedCallback = (response) => {
-      if (!active) return
-      window.clearTimeout(timeout)
-      const feed = response?.feed
-      const entries = Array.isArray(feed?.entry) ? feed.entry : []
-      const mapped = entries.map(toBlogPost).filter((post): post is BlogPost => post !== null)
-      const total = Number(feed?.['openSearch$totalResults']?.$t)
-      setFeedTotal(Number.isFinite(total) ? total : mapped.length)
-      setPosts(mapped)
-      setFeedStatus(mapped.length ? 'ready' : 'empty')
-    }
-
-    script.src = BLOG_FEED_URL
-    script.async = true
-    script.onerror = () => {
-      if (active) {
+    const loadFeed = async () => {
+      try {
+        const response = await fetch('/api/blog-feed', {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        })
+        if (!response.ok) throw new Error('Blogger feed proxy request failed')
+        const payload = await response.json() as BloggerFeedResponse
+        if (!active) return
+        const feed = payload?.feed
+        const entries = Array.isArray(feed?.entry) ? feed.entry : []
+        const mapped = entries.map(toBlogPost).filter((post): post is BlogPost => post !== null)
+        const total = Number(feed?.['openSearch$totalResults']?.$t)
+        setFeedTotal(Number.isFinite(total) ? total : mapped.length)
+        setPosts(mapped)
+        setFeedStatus(mapped.length ? 'ready' : 'empty')
+      } catch {
+        if (active) setFeedStatus('error')
+      } finally {
         window.clearTimeout(timeout)
-        setFeedStatus('error')
       }
     }
-    document.head.appendChild(script)
 
+    void loadFeed()
     return () => {
       active = false
       window.clearTimeout(timeout)
-      script.remove()
-      delete window.pathwayBlogFeedCallback
+      controller.abort()
     }
   }, [])
 

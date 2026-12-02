@@ -7,6 +7,7 @@ const keys = {
   highlights: 'pathway-highlighted-verses',
   notes: 'pathway-verse-notes',
   theme: 'pathway-theme',
+  recovery: 'pathway-library-restore-recovery-v1',
 }
 const seed = {
   savedVerses: [{ book: 'Psalms', chapter: 46, verse: 10 }],
@@ -35,11 +36,13 @@ async function storageState(page) {
     highlights: localStorage.getItem(keys.highlights),
     notes: localStorage.getItem(keys.notes),
     theme: localStorage.getItem(keys.theme),
+    recovery: localStorage.getItem(keys.recovery),
   }), keys)
 }
 async function openLibrary(page) {
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Library Backup' })).toBeVisible()
+  await expect(page.getByText(/Privacy notice: Your library is stored in this browser profile/i)).toBeVisible()
 }
 
 test('browser downloads a complete backup, restores it in fresh state, and persists after reload', async ({ page }) => {
@@ -111,4 +114,47 @@ test('invalid verse-reference backup is rejected without changing existing brows
   await expect(page.getByRole('status')).toContainText('This backup file is invalid or from an unsupported version. No data was changed.')
   expect(await storageState(page)).toEqual(before)
   await expect(page.getByRole('heading', { name: 'Saved Items' })).toBeVisible()
+  expect((await storageState(page)).recovery).toBeNull()
+})
+
+test('saves and downloads the previous library before replacing it during restore', async ({ page }) => {
+  await seedStorage(page)
+  await page.goto('/')
+  await openLibrary(page)
+
+  const replacement = {
+    app: 'Pathway Notes Daily — Creative Laboratory',
+    version: 1,
+    data: {
+      savedVerses: [],
+      highlightedVerses: {},
+      verseNotes: {},
+      isBookmarked: false,
+      theme: 'light',
+    },
+  }
+  page.once('dialog', dialog => dialog.accept())
+  await page.locator('#library-backup-file').setInputFiles({
+    name: 'replacement-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(replacement)),
+  })
+
+  await expect(page.getByRole('status')).toContainText('Backup restored on this preview.')
+  const recoveryRaw = await page.evaluate((key) => localStorage.getItem(key), keys.recovery)
+  expect(recoveryRaw).toBeTruthy()
+  const recovery = JSON.parse(recoveryRaw!)
+  expect(recovery.data.savedVerses).toEqual(seed.savedVerses)
+  expect(recovery.data.highlightedVerses).toEqual(seed.highlightedVerses)
+  expect(recovery.data.verseNotes).toEqual(seed.verseNotes)
+  expect(recovery.data.isBookmarked).toBe(true)
+  expect(recovery.data.theme).toBe('dark')
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download Recovery Snapshot' }).click()
+  const download = await downloadPromise
+  const path = await download.path()
+  expect(path).toBeTruthy()
+  const downloaded = JSON.parse(await readFile(path!, 'utf8'))
+  expect(downloaded.data).toEqual(seed)
 })

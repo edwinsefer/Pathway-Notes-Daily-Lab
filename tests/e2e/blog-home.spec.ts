@@ -1,7 +1,28 @@
 import { expect, test } from '@playwright/test'
 
+const mockBloggerFeed = {
+  feed: {
+    'openSearch$totalResults': { $t: '134' },
+    entry: [{
+      title: { $t: 'A Pathway of Peace' },
+      published: { $t: '2026-12-01T06:00:00.000Z' },
+      category: [{ term: 'Devotional' }],
+      content: { $t: '<p>Walk in the peace of God.</p><img src="https://blogger.googleusercontent.com/example.jpg">' },
+      link: [{ rel: 'alternate', href: 'https://pathwaynotes.blogspot.com/2026/12/a-pathway-of-peace.html' }],
+    }],
+  },
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/blog-feed', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(mockBloggerFeed),
+  }))
+})
+
 test.describe('Pathway Notes Daily blog home', () => {
-  test('loads real read-only Blogger posts and opens original articles', async ({ page }) => {
+  test('loads the read-only Blogger feed response and opens original articles', async ({ page }) => {
     await page.goto('/')
 
     await expect(page.getByRole('heading', { name: /Today’s Pathway/i })).toBeVisible()
