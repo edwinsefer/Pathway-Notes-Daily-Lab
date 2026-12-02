@@ -23,6 +23,14 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Upload generated lockfile for security review
+        if: github.ref == 'refs/heads/security/hardening-2026-12-02'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: generated-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
       - name: Blogger feed proxy security tests
