@@ -24,6 +24,8 @@ jobs:
         run: npm install
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
+      - name: Blogger feed proxy security tests
+        run: node --test tests/blogFeedProxy.test.mjs
       - name: TypeScript and production build
         run: npm run build
       - name: Scripture audit parser tests
